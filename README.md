@@ -1,4 +1,4 @@
-# NEXA
+# NEXA – Employee Management System
 
 **A Windows desktop application for managing employees, departments and HR communication**
 
@@ -11,6 +11,14 @@ Course project for **Modern Development Tools (CS312)** at **Misr University for
 ![NEXA dashboard](docs/screenshots/02-dashboard.jpg)
 
 ## Project overview
+
+### Project name
+
+**NEXA – Employee Management System**
+
+### Project description
+
+NEXA is a Windows Forms desktop application for managing a company's employees and departments, backed by a SQL Server database. An administrator signs in, sees live totals and charts on a dashboard, adds, updates and deletes employees and departments with full validation and transactions, searches and filters employees, views reports with a GDI+ chart, and exports a department report in the background. A built-in TCP server (the HR head office) connects to department terminals (TCP clients) that send update notices, look up employees and receive announcements and live database-change notices.
 
 ### Problem definition
 
@@ -234,11 +242,13 @@ The application also creates the `AuditLog` table on first use if it is missing.
 
 ## Background work and networking
 
-### CSV export
+### Multithreading and asynchronous programming: CSV export
 
 **Export Department Report** on the Reports page (`ReportsForm.Multithreading.cs`) reads the employees on a worker thread with `await Task.Run(...)`, then splits them into two halves processed by two tasks awaited with `Task.WhenAll`. Both tasks update a shared dictionary and counter only inside `lock (_totalsLock)`.
 
 A `Progress<int>` created on the UI thread moves the progress bar and status label. **Cancel** triggers a `CancellationTokenSource`; the workers call `ThrowIfCancellationRequested()`, no file is saved, and the export can start again. Cancellation and real errors are caught separately, and `finally` restores the buttons. The file is written with `WriteAsync`. A delay of 80 ms per employee (`ExportDelayMs`, worker threads only) makes progress and cancellation visible in a demonstration; set it to `0` for full speed.
+
+Asynchronous programming is also used throughout the network module: the server's `AcceptTcpClientAsync` loop and one task per client, `ReadAsync` and `WriteAsync` on every connection, the client's `ConnectAsync`, and fully asynchronous SQL lookups for clients (`OpenAsync`, `ExecuteReaderAsync`, `ReadAsync` in `Database.LookupEmployeeAsync`). Both windows stay responsive while connecting, waiting and transferring data.
 
 ### TCP server and multiple clients
 
@@ -261,6 +271,23 @@ The server (`NetworkServerForm.cs`) awaits `AcceptTcpClientAsync` in a loop and 
 | Same computer | Server listens on `IPAddress.Loopback`; clients connect to `127.0.0.1` |
 | Other computers on the LAN | Tick **Allow LAN clients** before starting; the server listens on `IPAddress.Any` and shows its IPv4 address. Clients use that address. Allow `NEXA.exe` through Windows Firewall. |
 | Where it is set | In the server and client windows at run time, not in `App.config` |
+
+### Server startup
+
+1. Run NEXA (F5) and sign in.
+2. Choose **Network Center** in the dashboard sidebar (or the notification bell).
+3. Keep port `5055`, or enter another port from 1024 to 65535. Tick **Allow LAN clients** only for clients on other computers.
+4. Choose **Start server**. The status changes to *Listening* and shows the address clients should use, and the log shows `Server started`.
+
+The server window is modeless, so the Employees and Departments pages stay usable while it runs.
+
+### Client connection
+
+1. Open a client with **Open client window** or **Launch client app** in the server window, or run `NEXA.exe /client` from `bin\Debug` (no database sign-in needed).
+2. Enter a client name, for example `Finance Desk`.
+3. Enter the server address: `127.0.0.1` on the same computer, or the server's IPv4 address shown in the server window on a LAN.
+4. Enter the same port as the server (default `5055`) and choose **Connect**.
+5. Choose **Employee update notice** or **Employee lookup (ID or name)**, type the text and choose **Send** (or press Enter).
 
 ### Run a two-client demonstration
 
