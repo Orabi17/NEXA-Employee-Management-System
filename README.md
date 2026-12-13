@@ -92,8 +92,8 @@ NEXA keeps all employee and department data in one SQL Server database, validate
 ### Clone, build and run
 
 ```powershell
-git clone https://github.com/youssefabdelazem/NEXA-Employee-Management-System-final.git
-cd NEXA-Employee-Management-System-final
+git clone https://github.com/Orabi17/NEXA-Employee-Management-System.git
+cd NEXA-Employee-Management-System
 sqlcmd -S localhost -E -i Database\NEXA_Database.sql
 ```
 
