@@ -1,206 +1,327 @@
-# NEXA – Employee Management System
+# NEXA
 
-**CS 312 Modern Development Tools – Course Project**
-C# Windows Forms (.NET Framework 4.7.2) · SQL Server · ADO.NET · Multithreading · TCP Networking
+**A Windows desktop application for managing employees, departments and HR communication**
 
-## 1. Problem definition
+Course project for **Modern Development Tools (CS312)** at **Misr University for Science & Technology**, built with **C#, Windows Forms and .NET Framework 4.7.2**.
 
-Small and medium companies often keep employee records in paper files or scattered spreadsheets.
-This makes it slow to find an employee, easy to enter wrong or duplicate data, hard to see
-payroll per department, and hard to keep the different departments informed when HR data changes.
+**Project status: final integrated version.** One application combines ADO.NET database access with transactions and an audit log, data binding, search and filtering, charts and GDI+ graphics, a multithreaded CSV export, and a TCP server that serves multiple department clients.
 
-**NEXA** is a desktop HR system that keeps all employee and department data in one SQL Server
-database, validates every entry, records every change in an audit log, gives managers
-statistics and charts, and connects the HR head office with the department offices over the
-network.
+[Project overview](#project-overview) · [Features](#features) · [Getting started](#getting-started) · [Architecture](#architecture) · [Database](#database) · [Background work and networking](#background-work-and-networking) · [Verification](#verification) · [Documentation](#documentation)
 
-## 2. Requirements
+![NEXA dashboard](docs/screenshots/02-dashboard.jpg)
 
-### Functional requirements
+## Project overview
+
+### Problem definition
+
+Small and medium companies often keep employee records in paper files or scattered spreadsheets. Finding an employee is slow, wrong or duplicate data is easy to enter, payroll per department is hard to see, and department offices are not told when HR data changes.
+
+NEXA keeps all employee and department data in one SQL Server database, validates every entry, records every change in an audit log, gives managers statistics and charts, and connects the HR head office with department offices over TCP.
+
+### Objectives
+
+1. Store all employee and department data in one relational database protected by keys and constraints.
+2. Provide CRUD, search and filtering with full input validation, so wrong or duplicate data cannot be saved.
+3. Run every add, update and delete in a SQL transaction with an audit-log row, rolling back on failure.
+4. Give managers statistics, reports and charts, including a custom GDI+ chart and a CSV export.
+5. Keep the interface responsive during long work with `async`/`await`, `Task.Run`, progress reporting and cancellation.
+6. Connect the HR head office with department offices so changes and announcements reach every office immediately.
+
+### Target users and main actors
+
+| Actor | Role in NEXA |
+|---|---|
+| HR Administrator | Signs in, manages employees and departments, searches, views reports and exports the department report |
+| HR Head Office (server operator) | Starts and stops the TCP server from **Network Center**, broadcasts announcements and manages connected clients |
+| Department terminal user (client) | Runs the client window (`NEXA.exe /client`, no database sign-in), sends update notices and employee lookups, receives announcements |
+| SQL Server | Stores Departments, Employees and AuditLog and enforces their constraints |
+
+### Main functional requirements
 
 | ID | Requirement |
 |---|---|
-| FR1 | The administrator logs in before using the system. |
-| FR2 | The Dashboard shows the total employees, total departments, average salary and charts. |
-| FR3 | Add, update and delete employees (name, email, phone, salary, department). |
-| FR4 | Add, update and delete departments. A department that still has employees cannot be deleted. |
+| FR1 | The administrator signs in before using the system, with clear messages for empty or wrong values. |
+| FR2 | The dashboard shows total employees, total departments, average salary, an employees-per-department bar chart and a distribution doughnut chart. |
+| FR3 | Add, update and delete employees (first and last name, email, phone, salary, department). |
+| FR4 | Add, update and delete departments. A department that still has employees cannot be deleted, and the transaction rolls back. |
 | FR5 | Search employees by name, ID or email and filter them by department. |
-| FR6 | Validate all input: required fields, email format, Egyptian mobile number (`01X` + 8 digits), salary greater than 0, no duplicate email or department name. |
-| FR7 | Save every add / update / delete inside a database transaction together with an audit-log row. |
-| FR8 | Show reports: a department table, a payroll chart and a GDI+ salary chart. |
-| FR9 | Export the department report to a CSV file with a progress bar and a Cancel button. |
-| FR10 | Run a TCP server (HR head office) and clients (department terminals). Clients send employee update notices and look up employees. The server confirms, broadcasts announcements and sends database changes to all clients. |
+| FR6 | Validate input: required fields, names in Arabic or English letters, email format, Egyptian mobile numbers (`010`, `011`, `012`, `015` + 8 digits), salary above 0, no duplicate email or department name. |
+| FR7 | Save every add, update and delete inside a transaction together with an AuditLog row. |
+| FR8 | Show reports: department statistics, a monthly payroll chart and a GDI+ average-salary chart. |
+| FR9 | Export the department report to CSV with a progress bar and a Cancel button, without freezing the window. |
+| FR10 | Run a TCP server and multiple TCP clients. Clients send update notices and employee lookups; the server replies, broadcasts announcements and pushes database changes to every client. |
 
-### Non-functional requirements
+## Features
 
-| ID | Requirement |
+| Area | Implemented functionality |
 |---|---|
-| NFR1 | **Usability:** a consistent navy design, a sidebar on every page, clear messages. |
-| NFR2 | **Responsiveness:** long operations (report export, network) never freeze the window. |
-| NFR3 | **Reliability:** errors are caught and shown to the user; the application does not crash. |
-| NFR4 | **Data integrity:** primary / foreign keys, unique and check constraints, transactions with rollback. |
-| NFR5 | **Security:** all SQL uses parameters (no SQL injection). |
-| NFR6 | **Portability:** the connection string is in `App.config`; the database can be created from the SQL script. |
+| Sign-in | Username and password check, show/hide password, Enter-key navigation, session header on every page |
+| Dashboard | Total employees, total departments and average salary cards; bar and doughnut charts; sidebar navigation |
+| Employees | Create, read, update and delete with validation, transactions, audit log and `DataGridView` data binding |
+| Departments | Create, read, update and delete with transactions; deleting a department that still has employees rolls back |
+| Search and filters | Search by name, ID or email; department filter; clear and Enter-to-search |
+| Reports and GDI+ | Department statistics, monthly payroll chart and a hand-drawn GDI+ average-salary chart |
+| CSV export | Department report exported on background tasks with progress and cancellation |
+| TCP communication | Persistent connections, multiple simultaneous clients, update notices, employee lookups and server broadcasts |
+| Database notifications | Every saved employee or department change is broadcast to all connected clients |
+| Error handling | Database, file and network errors are caught and shown; duplicate-key and foreign-key errors get specific messages |
 
-## 3. Where each rubric component is in the project
+## Technology
 
-| Rubric component | In NEXA |
+| Component | Implementation |
 |---|---|
-| Problem Definition & Requirements | Sections 1 and 2 of this README |
-| GUI Design & Usability | Login, Dashboard, Employees, Departments, Search, Reports, Server and Client windows; responsive layouts that resize with the window |
-| Windows Forms Controls & Event Handling | TextBox, ComboBox, DataGridView, Chart, ProgressBar, ListBox, ContextMenuStrip, CheckBox; Click / KeyDown / CellClick / Resize / Paint / FormClosing events |
-| OOP / Code Organization | Model classes (`Employee`, `EmployeeData`), data access (`Database`, `Session`), navigation (`PageNavigation`), one form per page, partial classes (export code in its own file), network UI helpers (`NetworkUi`) — see section 4 |
-| Database Design & Connectivity | `Database/NEXA_Database.sql` and `.bak` (3 related tables with keys and constraints), ADO.NET with `Microsoft.Data.SqlClient` |
-| CRUD + Search + Filtering + Validation | `EmployeesForm`, `DepartmentsForm`, `formSearchFilter`; `ValidateEmployeeInput` |
-| Exception Handling & Reliability | `try/catch/finally` around every database, file and network operation; `SqlException` numbers 2627/2601 (duplicate) and 547 (foreign key); transactions with rollback |
-| GDI+ / Graphics / Visualization | `ReportsForm.cs` → `DrawGdiSalaryChart` |
-| Multithreading / Async Feature | `ReportsForm.Multithreading.cs` (Export Department Report) |
-| Networking / Client-Server Feature | `NetworkServerForm.cs`, `NetworkClientForm.cs` |
-| Reports / Statistics / Charts | Dashboard cards and charts, Reports page, CSV export |
-| Testing & Application Quality | `TESTING.md` (test cases for every module) |
-| Documentation | This README, `TESTING.md`, comments in the code |
-| Presentation & Demo | Section 10 (demo script) |
+| Desktop | C#, .NET Framework 4.7.2, Windows Forms |
+| Data | SQL Server (Express or Developer) and `Microsoft.Data.SqlClient` 5.2.2 |
+| Data access | ADO.NET, typed parameters and explicit SQL transactions |
+| Charts | `System.Windows.Forms.DataVisualization.Charting` |
+| Graphics | GDI+ through `System.Drawing` and a `Paint` event handler |
+| Background work | `Task.Run`, `async/await`, `Task.WhenAll`, `Progress<int>` and `CancellationToken` |
+| Networking | `TcpListener`, `TcpClient`, `NetworkStream` and UTF-8 messages |
+| Synchronization | `lock`, `InvokeRequired` and `Invoke` |
+| Configuration | `App.config` connection string read through `ConfigurationManager` |
 
-## 4. Project structure
+## Getting started
 
-| File | Purpose |
-|---|---|
-| `Program.cs` | Starts the app (`NEXA.exe /client` opens only the network client) |
-| `LoginForm.cs` | Login |
-| `NEXA DASHBOARD.cs` | Dashboard: totals and charts, navigation, Network Center |
-| `EmployeesForm.cs` | Employees CRUD, validation, transactions, DataGridView binding |
-| `DepartmentsForm.cs` | Departments CRUD, transactions, rollback demo |
-| `formSearchFilter.cs` | Search and filter |
-| `ReportsForm.cs` | Reports page, charts, GDI+ chart |
-| `ReportsForm.Multithreading.cs` | **All the multithreading:** the Export Department Report button |
-| `NetworkServerForm.cs` | **TCP server** (HR head office) |
-| `NetworkClientForm.cs` | **TCP client** (department terminal) |
-| `NetworkUi.cs` | Shared look of the two network windows |
-| `Database.cs` | Connection string, shared data loading, employee lookup for the server, `Session` |
-| `Employeedata.cs` | `Employee` and `Department` model classes |
-| `PageNavigation.cs` | Opening pages and logout |
-| `Database/NEXA_Database.sql`, `.bak` | Database script and backup |
-| `TESTING.md` | Test cases |
+### Requirements
 
-## 5. Build and run
+- Windows 10 or Windows 11.
+- Visual Studio 2019 or 2022 with the **.NET desktop development** workload (.NET Framework 4.7.2 targeting pack).
+- SQL Server Express or Developer, and SQL Server Management Studio (SSMS).
+- Internet access to restore NuGet packages on the first build.
 
-1. Install **SQL Server** (Express or Developer) and **SSMS**. Connect to `localhost` with Windows Authentication.
-2. Set up the database (see below).
-3. Open `NEXA.sln` in **Visual Studio 2019/2022**. NuGet restores `Microsoft.Data.SqlClient` automatically (internet needed the first time).
-4. Build → **Build Solution**, then press **F5**.
-5. Log in with **youssef / 0000**.
+### Clone, build and run
 
-The connection string is stored once in `App.config` (`NEXAConnection`):
-
-```
-Server=localhost;Database=NEXA;Integrated Security=True;TrustServerCertificate=True
+```powershell
+git clone https://github.com/youssefabdelazem/NEXA-Employee-Management-System-final.git
+cd NEXA-Employee-Management-System-final
+sqlcmd -S localhost -E -i Database\NEXA_Database.sql
 ```
 
-Change `Server=` if your SQL Server instance has another name (for example `localhost\SQLEXPRESS`).
+Then open `NEXA.sln` in Visual Studio, choose **Build → Build Solution** and press **F5**. NuGet restores `Microsoft.Data.SqlClient` automatically. If `sqlcmd` is not available, run `Database\NEXA_Database.sql` in SSMS instead (see [Database](#database)).
 
-## 6. Database setup
+### First use
 
-- **Option A:** restore `Database/NEXA_Database.bak` in SSMS as database **NEXA**.
-- **Option B:** run `Database/NEXA_Database.sql` in SSMS on `localhost`. It creates the whole database with sample data on a new machine.
+1. Sign in with username **`youssef`** and password **`0000`**.
+2. Review the dashboard totals and charts.
+3. Open **Employees** and add, update or delete an employee; open **Departments** to manage departments.
+4. Use **Search** to find employees by name, ID or email and filter by department.
+5. Open **Reports** to see the charts, then choose **Export Department Report**.
+6. Choose **Network Center** to start the TCP server and connect clients.
 
-The app creates the `AuditLog` table by itself if it is missing.
+## Architecture
 
-| Table | Key points |
+```mermaid
+flowchart TD
+    Entry[Program] -->|default| Login[LoginForm]
+    Entry -->|/client| Client[NetworkClientForm]
+    Login --> Session[Session]
+    Session --> Nav[PageNavigation]
+    Nav --> Pages[MainForm, EmployeesForm, DepartmentsForm, formSearchFilter, ReportsForm]
+    Pages --> Data[Database class]
+    Data --> SQL[(SQL Server: NEXA)]
+    Pages --> Export[ReportsForm.Multithreading]
+    Export --> File[CSV File]
+    Pages --> Server[NetworkServerForm]
+    Server <--> Client
+    Server --> Data
+```
+
+The application separates page forms from the model classes, the shared data-access class and the network windows. Each page is its own form, opened through `PageNavigation`, which keeps one active page and disposes the previous one. The multithreaded export lives in a partial class of `ReportsForm`, and both network windows share their styling through `NetworkUi`.
+
+```text
+NEXA.sln                          Visual Studio solution
+NEXA.csproj                       Project (.NET Framework 4.7.2)
+App.config                        Connection string "NEXAConnection"
+Program.cs                        Entry point; "NEXA.exe /client" opens only the client
+LoginForm.cs                      Sign-in
+NEXA DASHBOARD.cs                 Dashboard (class MainForm)
+EmployeesForm.cs                  Employees CRUD, validation, transactions, data binding
+DepartmentsForm.cs                Departments CRUD, transactions, rollback
+formSearchFilter.cs               Search and filtering
+ReportsForm.cs                    Reports, charts and GDI+ chart
+ReportsForm.Multithreading.cs     Background CSV export
+NetworkServerForm.cs              TCP server (HR head office)
+NetworkClientForm.cs              TCP client (department terminal)
+NetworkUi.cs                      Shared network window styling, local IPv4 addresses
+Database.cs                       ADO.NET helpers, audit log, async lookup, Session
+Employeedata.cs                   Employee and Department models
+PageNavigation.cs                 Page navigation and sign-out
+Database/
+  NEXA_Database.sql               Database, tables, constraints and sample data
+  NEXA_Database.bak               Database backup
+Resources/                        Icons used by the forms
+docs/screenshots/                 Application screenshots used in this README
+TESTING.md                        Test cases for every module
+```
+
+### OOP and code organization
+
+- **Models:** `Employee` and `EmployeeData.Department` in `Employeedata.cs`.
+- **Data access:** the static `Database` class holds the connection string, `WriteAuditLog`, `EnsureSchema`, `LoadSharedData`, `LookupEmployeeAsync` and SQL error helpers. `Session` holds the signed-in user.
+- **Navigation:** `PageNavigation`.
+- **Forms:** one form per page, partial classes for `ReportsForm`, shared helper `NetworkUi`.
+
+## Database
+
+Data is stored in the **NEXA** database on SQL Server. The connection string is defined once in `App.config` under the name `NEXAConnection`:
+
+```text
+Server=localhost;Database=NEXA;Integrated Security=True;TrustServerCertificate=True;Connect Timeout=30
+```
+
+It uses Windows Authentication on the default instance. If your instance has another name, change `Server=` (for example `Server=localhost\SQLEXPRESS`).
+
+| Table | Purpose and constraints |
 |---|---|
-| Departments | PK `DepartmentID`, unique `DepartmentName` |
-| Employees | PK `EmployeeID`, FK `DepartmentID → Departments`, unique `Email`, `Salary > 0` |
-| AuditLog | one row written inside every Add / Update / Delete transaction |
+| `Departments` | Department ID (identity, primary key), unique name and description |
+| `Employees` | Employee ID (identity, primary key), names, unique email, phone, salary with `CHECK (Salary > 0)`, foreign key to `Departments` |
+| `AuditLog` | One row per add, update or delete: action type, text, user name and timestamp (default `SYSDATETIME()`) |
 
-## 7. Network: starting the server
+```mermaid
+erDiagram
+    Departments ||--o{ Employees : contains
+    Departments {
+        int DepartmentID PK
+        nvarchar DepartmentName "unique"
+        nvarchar Description
+    }
+    Employees {
+        int EmployeeID PK
+        nvarchar FirstName
+        nvarchar LastName
+        nvarchar Email "unique"
+        nvarchar Phone
+        decimal Salary "check > 0"
+        int DepartmentID FK
+    }
+    AuditLog {
+        int LogID PK
+        nvarchar ActionType
+        nvarchar ActionText
+        nvarchar UserName
+        datetime2 LogDate
+    }
+```
 
-1. Run NEXA and log in.
-2. On the Dashboard click **Network Center** (sidebar) or the notification bell.
-3. Port defaults to **5055**. Tick **Allow LAN clients** only if clients on other PCs must connect.
-4. Click **Start server**. The status changes to *Listening* and the log shows `Server started`.
+Every add, update and delete runs in a `SqlTransaction` that also writes an `AuditLog` row on the same connection. A failure calls `Rollback()`, so the change and its audit row are both undone. Deleting a department that still has employees fails on the foreign key (SQL error 547) and rolls back; duplicate emails or department names (errors 2627 and 2601) show a specific message.
 
-The server window is modeless: you can keep using the Employees and Departments pages, and their saved changes are broadcast to all clients.
+### ADO.NET and CRUD
 
-### Connecting a client
+| API | Actual use |
+|---|---|
+| `SqlConnection`, `SqlCommand` | Connections and parameterized commands on every page |
+| `ExecuteNonQuery` | Inserts, updates, deletes, audit rows and creating `AuditLog` if missing |
+| `ExecuteScalar` | Duplicate-email and duplicate-department checks |
+| `SqlDataReader` | Dashboard data, report statistics, export data and server lookups |
+| `SqlDataAdapter`, `DataTable` | Employee grid and department combo box data binding |
+| `SqlTransaction` | Consistent data changes with an audit row and rollback |
+| `OpenAsync`, `ExecuteReaderAsync`, `ReadAsync` | Server-side employee lookups for TCP clients |
 
-Use any of these:
+All commands pass input through typed parameters, and `using` statements release connections, commands and readers.
 
-- In the server window click **Open client window** (a client window inside the same app), or
-- **Launch client app** (a separate process), or
-- run `NEXA.exe /client` from `bin\Debug` (no database login needed).
+### SQL files and setup
 
-Then in the client:
+| File in `Database/` | Responsibility |
+|---|---|
+| `NEXA_Database.sql` | Creates the NEXA database, tables, constraints and sample data (5 departments, 5 employees). Safe to run more than once. |
+| `NEXA_Database.bak` | Backup of the database for restoring in SSMS |
 
-1. Enter a **name** (for example `Finance Desk`).
-2. **Server address:** `127.0.0.1` on the same PC, or the server PC's IPv4 address shown in the server window when *Allow LAN clients* is ticked.
-3. **Port:** `5055` (the same as the server).
-4. Click **Connect**.
-5. Choose **Employee update notice** or **Employee lookup (ID or name)**, type the text and press **Send** (or Enter).
+**Option A (recommended):** run `NEXA_Database.sql` in SSMS, or with `sqlcmd` as shown above, against the same server as `App.config`.
 
-Open **two or more clients** to test multi-client handling.
+**Option B:** restore `NEXA_Database.bak` in SSMS as **NEXA**, then run `NEXA_Database.sql` once to add the AuditLog table and the unique email constraint. A backup restores only on the same or a newer SQL Server version than the one that created it; if the restore fails, use Option A.
+
+The application also creates the `AuditLog` table on first use if it is missing.
+
+## Background work and networking
+
+### CSV export
+
+**Export Department Report** on the Reports page (`ReportsForm.Multithreading.cs`) reads the employees on a worker thread with `await Task.Run(...)`, then splits them into two halves processed by two tasks awaited with `Task.WhenAll`. Both tasks update a shared dictionary and counter only inside `lock (_totalsLock)`.
+
+A `Progress<int>` created on the UI thread moves the progress bar and status label. **Cancel** triggers a `CancellationTokenSource`; the workers call `ThrowIfCancellationRequested()`, no file is saved, and the export can start again. Cancellation and real errors are caught separately, and `finally` restores the buttons. The file is written with `WriteAsync`. A delay of 80 ms per employee (`ExportDelayMs`, worker threads only) makes progress and cancellation visible in a demonstration; set it to `0` for full speed.
+
+### TCP server and multiple clients
+
+The server (`NetworkServerForm.cs`) awaits `AcceptTcpClientAsync` in a loop and starts a separate task for each client. Receive loops stay active for the whole session on both sides.
+
+- One UTF-8 line per message in the form `TYPE|text`, ending with `\n`.
+- Client to server: `HELLO`, `UPDATE`, `LOOKUP`. Server to client: `INFO`, `RESULT`, `ERROR`, `NOTICE`, `ANNOUNCE`, `SHUTDOWN`.
+- A `lock` protects the connected-client list; broadcasts use a copy of the list.
+- `InvokeRequired` and `Invoke` move background events to the UI thread.
+- An update notice is confirmed to the sender and broadcast to every client. A lookup queries SQL Server asynchronously and returns the matching employees.
+- Saved changes on the Employees and Departments pages are broadcast automatically through `NetworkServerForm.NotifyClients`.
+- **Stop server** sends `SHUTDOWN`, cancels the token, stops the listener and closes all clients; the server can be restarted and clients can reconnect.
 
 ### IP address and port configuration
 
 | Setting | Value |
 |---|---|
 | Protocol | TCP |
-| Default port | 5055 (any free port from 1024 to 65535) |
-| Same PC | `127.0.0.1` (loopback). Server listens on `IPAddress.Loopback`. |
-| Other PCs on the same network | Tick *Allow LAN clients*. The server listens on `IPAddress.Any`, and clients use the server PC's IPv4 address shown in the server window. Allow `NEXA.exe` through Windows Firewall when asked. |
+| Default port | `5055`; server and client accept any port from 1024 to 65535 and must match |
+| Same computer | Server listens on `IPAddress.Loopback`; clients connect to `127.0.0.1` |
+| Other computers on the LAN | Tick **Allow LAN clients** before starting; the server listens on `IPAddress.Any` and shows its IPv4 address. Clients use that address. Allow `NEXA.exe` through Windows Firewall. |
+| Where it is set | In the server and client windows at run time, not in `App.config` |
 
-## 8. Multithreading and asynchronous programming (Lab 11)
+### Run a two-client demonstration
 
-All the multithreading is in **one file: `ReportsForm.Multithreading.cs`**, behind the
-**Export Department Report** button on the Reports page.
+1. Sign in and choose **Network Center** on the dashboard. Start the server on port `5055`.
+2. Choose **Launch client app** (or **Open client window**) twice. Connect the clients as `Finance Desk` and `IT Desk` to `127.0.0.1` and the same port.
+3. Send an **Employee update notice** from Finance; Finance receives the confirmation and both clients receive the broadcast.
+4. Send an **Employee lookup** from IT with an ID such as `1` or a name; the server returns the record from SQL Server.
+5. Type an announcement in the server and choose **Broadcast to all**.
+6. Add or update an employee on the **Employees** page and watch both clients receive the notice.
+7. Disconnect one client while the other continues, then stop and restart the server and reconnect.
 
-| Feature | Code |
+## Verification
+
+`TESTING.md` contains **50 test cases** covering sign-in, dashboard, employees, departments, search, reports and GDI+, the multithreaded export, and the TCP client and server, each with its expected result and a Result column for the team to tick.
+
+| Test group | Cases |
 |---|---|
-| **Background work with `Task.Run` + `async` / `await`**: the employees are read from SQL Server away from the UI thread | `await Task.Run(() => LoadEmployeesFromDatabase(), token)` |
-| **Two Tasks at the same time**: each one processes half of the employees, then `await Task.WhenAll(task1, task2)` | `CalculateDepartmentsAsync()` |
-| **Synchronization / race-condition prevention**: both Tasks update the same dictionary and counter inside `lock (_totalsLock)` | `AddEmployees()` |
-| **Thread-safe GUI updates + progress**: `Progress<int>` created on the UI thread moves the `ProgressBar` and the status label | `ExportDepartmentReport()` |
-| **Cancellation**: `CancellationTokenSource`, `Cancel()`, `ThrowIfCancellationRequested()`, `catch (OperationCanceledException)`; no file is saved and the export can be started again | `CancelExport_Click()`, `AddEmployees()` |
-| **Exception handling**: cancel and real errors are caught separately; `finally` restores the buttons and disposes the token | `ExportDepartmentReport()` |
-| **Responsive GUI**: no `Thread.Sleep`, `.Wait()` or `.Result` on the UI thread; the file is written with `WriteAsync` | whole file |
+| Sign-in and dashboard | L1–L3, D1–D3 |
+| Employees CRUD and validation | E1–E9 |
+| Departments and rollback | P1–P5 |
+| Search and filtering | S1–S4 |
+| Reports, charts and GDI+ | R1–R2 |
+| Multithreading and CSV export | T1–T7 |
+| Networking client and server | N1–N17 |
 
-`ExportDelayMs` adds a small pause per employee (on the worker threads only) so the progress bar
-and the Cancel button can be seen during the demo. Set it to `0` to export at full speed.
+## Application screenshots
 
-## 9. Network application features (Labs 12 & 13)
+The dashboard appears at the top of this README.
 
-The network code follows the structure of Lab 13 and is kept in two forms:
+**Sign-in**
 
-- **`NetworkServerForm.cs`**: the server application
-- **`NetworkClientForm.cs`**: the client application
+![Sign-in](docs/screenshots/01-login.jpg)
 
-| Requirement | Implementation |
+**Employee management**
+
+![Employee management](docs/screenshots/03-employees.jpg)
+
+**Department management**
+
+![Department management](docs/screenshots/04-departments.jpg)
+
+**Search and filtering**
+
+![Search and filtering](docs/screenshots/05-search-filter.jpg)
+
+**Reports, charts and GDI+ graphics**
+
+![Reports, charts and GDI+ graphics](docs/screenshots/06-reports.jpg)
+
+**Network Center: TCP server (HR Head Office)**
+
+![Network Center TCP server](docs/screenshots/07-network-server.jpg)
+
+## Operating scope
+
+This release completes the defined course functionality. Sign-in uses a single built-in administrator account. TCP communication is plain text intended for the same computer or a trusted private LAN, without TLS or client authentication. The CSV export and all network operations run in the background; other database operations run on the UI thread and are short.
+
+## Documentation
+
+| Reference | Content |
 |---|---|
-| TCP server | `TcpListener`, `Start()`, `AcceptTcpClientAsync()` in an accept loop, `Stop()` |
-| TCP client | `TcpClient`, `ConnectAsync()`, `GetStream()`, `Close()` |
-| Data transmission | `NetworkStream.ReadAsync()` / `WriteAsync()` with `byte[]` buffers; `Encoding.UTF8.GetBytes()` / `GetString()` |
-| Message format | One line per message: `TYPE|text` ending with `\n` (message framing). Client → server: `HELLO`, `UPDATE`, `LOOKUP`. Server → client: `INFO`, `RESULT`, `ERROR`, `NOTICE`, `ANNOUNCE`, `SHUTDOWN`. |
-| Bidirectional, continuous communication | One connection per session, with a receive loop on both sides |
-| Multi-client server | Each client is handled by its own Task (`Task.Run(() => HandleClientAsync(...))`) |
-| Connected-client synchronization | `List<ConnectedClient>` protected by `lock (_clientsLock)`; `GetClientsSnapshot()` copies the list before broadcasting |
-| Server responses / broadcast | Confirmation (`INFO`), database lookup (`RESULT`), `NOTICE` broadcast of updates, HR announcements, and automatic notices after Employees/Departments changes (`NetworkServerForm.NotifyClients`) |
-| Thread-safe GUI | `LogServer`, `RefreshClientList`, `AddClientMessage` and `DisconnectClient` use `InvokeRequired` / `Invoke()` |
-| Graceful shutdown | The server sends `SHUTDOWN`, then cancels the token, stops the listener and closes all clients. It can be restarted and clients can reconnect. Closing a window closes its connections. |
-| Validation and errors | Empty name or address, invalid port, empty message, sending while disconnected, starting twice, connecting twice; `SocketException`, `IOException`, `ObjectDisposedException` and `OperationCanceledException` are handled |
-
-## 10. Demo script (presentation)
-
-1. Log in → Dashboard → **Network Center** → **Start server** (port 5055).
-2. Click **Launch client app** twice. Connect the clients as `Finance Desk` and `IT Desk`. Both appear in the server's client list.
-3. Finance sends an update → Finance gets the confirmation "Server received your update", and **both** clients receive the `[Update]` broadcast.
-4. IT switches to **Employee lookup** and sends `1` or a name → the server queries SQL Server and replies with the employee record.
-5. Type an HR announcement in the server and **Broadcast** → both clients receive it.
-6. Go to **Employees**, add or update an employee → both clients receive an automatic *NEXA Database* announcement.
-7. Disconnect IT → Finance keeps working. Select a client in the server list and use **Disconnect selected client**.
-8. Try a wrong port, or connect while the server is stopped → a clear error message, no crash.
-9. **Stop server** → clients show *server shut down*. **Start server** again and reconnect.
-10. Reports → **Export Department Report** → watch the progress bar, try **Cancel**, then export again.
-
-## 11. Testing
-
-`TESTING.md` lists the test cases for every module (login, employees, departments, search,
-reports, export, network) with the expected result of each one.
-
+| [README.md](README.md) | Problem definition, requirements, setup, architecture, database, multithreading and networking |
+| [TESTING.md](TESTING.md) | Test cases and expected results for every module |
+| [Database/NEXA_Database.sql](Database/NEXA_Database.sql) | Database creation script and sample data |
